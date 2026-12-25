@@ -112,6 +112,8 @@ export function attachRealtime(server: http.Server) {
     async start() {
       hub.attachProducer();
       hub.startHeartbeat();
+      const { registerPredictionScoring } = await import("../services/predictions");
+      registerPredictionScoring();
       await getPubSub(); // warm up (no-op shim or connect Redis)
     },
     async stop() {

@@ -6,6 +6,7 @@ import { healthRouter } from "./routes/health";
 import { authRouter } from "./routes/auth";
 import { matchesRouter } from "./routes/matches";
 import { ballsRouter } from "./routes/balls";
+import { predictionsRouter } from "./routes/predictions";
 import { notFoundHandler, errorHandler } from "./middleware/error";
 
 export function createApp() {
@@ -29,6 +30,7 @@ export function createApp() {
   app.use("/api", authRouter);
   app.use("/api", matchesRouter);
   app.use("/api", ballsRouter);
+  app.use("/api", predictionsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
