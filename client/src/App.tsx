@@ -1,29 +1,73 @@
-import { useEffect, useState } from "react";
+import { AuthProvider, useAuth } from "./auth";
+import { useLiveMatch } from "./useLiveMatch";
+import Scoreboard from "./components/Scoreboard";
+import BallFeed from "./components/BallFeed";
+import StatusBanner from "./components/StatusBanner";
+import AuthPage from "./components/AuthPage";
 
-type Health = { status: string } | null;
-
-/** Phase 1 placeholder: the full match centre UI lands in phase 4. */
-export default function App() {
-  const [health, setHealth] = useState<Health>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((d: Health) => alive && setHealth(d))
-      .catch((e: Error) => alive && setError(e.message));
-    return () => {
-      alive = false;
-    };
-  }, []);
+function MatchCentre() {
+  const { user, logout } = useAuth();
+  const live = useLiveMatch("demo");
 
   return (
-    <main className="mx-auto max-w-3xl p-6">
-      <h1 className="text-2xl font-bold">Krikbuzz Live</h1>
-      <p className="mt-2 text-slate-400" role="status" aria-live="polite">
-        API health: {error ? `error - ${error}` : health ? health.status : "loading..."}
-      </p>
-    </main>
+    <div className="mx-auto min-h-screen max-w-5xl px-3 pb-10 sm:px-4">
+      <header className="flex items-center justify-between gap-3 py-4">
+        <h1 className="text-xl font-black tracking-tight">
+          Krikbuzz <span className="text-accent">Live</span>
+        </h1>
+        <div className="flex items-center gap-3 text-sm">
+          <span className="hidden text-slate-400 sm:inline">
+            {user?.name} <span className="text-slate-600">({user?.role})</span>
+          </span>
+          <button
+            type="button"
+            onClick={logout}
+            className="rounded-md bg-panel px-3 py-1.5 font-semibold text-slate-300 ring-1 ring-line hover:bg-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            Log out
+          </button>
+        </div>
+      </header>
+
+      <div className="mb-4">
+        <StatusBanner status={live.status} error={live.error} onRetry={live.refetch} />
+      </div>
+
+      {!live.match && live.status === "loading" ? (
+        <div className="grid gap-4 md:grid-cols-2" aria-hidden="true">
+          <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
+          <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
+        </div>
+      ) : live.match ? (
+        <main className="grid gap-4 md:grid-cols-2">
+          <Scoreboard match={live.match} balls={live.balls} status={live.status} />
+          <BallFeed balls={live.balls} commentary={live.commentary} />
+        </main>
+      ) : (
+        <p role="alert" className="rounded-xl bg-wicket/10 p-6 text-center text-wicket ring-1 ring-wicket/40">
+          {live.error ?? "Could not load the match."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Gate() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div role="status" className="flex min-h-screen items-center justify-center text-slate-400">
+        Loading Krikbuzz…
+      </div>
+    );
+  }
+  return user ? <MatchCentre /> : <AuthPage />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
   );
 }
