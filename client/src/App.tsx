@@ -4,6 +4,8 @@ import Scoreboard from "./components/Scoreboard";
 import BallFeed from "./components/BallFeed";
 import StatusBanner from "./components/StatusBanner";
 import AuthPage from "./components/AuthPage";
+import PredictionsPanel from "./components/PredictionsPanel";
+import LeaderboardPanel from "./components/LeaderboardPanel";
 
 function MatchCentre() {
   const { user, logout } = useAuth();
@@ -37,11 +39,15 @@ function MatchCentre() {
         <div className="grid gap-4 md:grid-cols-2" aria-hidden="true">
           <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
           <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
+          <div className="h-48 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
+          <div className="h-48 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
         </div>
       ) : live.match ? (
         <main className="grid gap-4 md:grid-cols-2">
           <Scoreboard match={live.match} balls={live.balls} status={live.status} />
           <BallFeed balls={live.balls} commentary={live.commentary} />
+          <PredictionsPanel match={live.match} />
+          <LeaderboardPanel entries={live.leaderboard} gameNo={live.match.gameNo} />
         </main>
       ) : (
         <p role="alert" className="rounded-xl bg-wicket/10 p-6 text-center text-wicket ring-1 ring-wicket/40">

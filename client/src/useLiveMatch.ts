@@ -258,6 +258,15 @@ export function useLiveMatch(matchId: string): LiveMatch {
           }
         }
         setBalls(initial);
+
+        // initial leaderboard (WS pushes updates from here on)
+        try {
+          const lb = await api<{ leaderboard: LeaderboardEntry[] }>(`/matches/${matchId}/leaderboard`);
+          if (!disposedRef.current) setLeaderboard(lb.leaderboard);
+        } catch {
+          /* non-fatal: WS broadcasts will still fill it in */
+        }
+
         bootstrappedRef.current = true;
         setStatus("connecting");
         connect();
