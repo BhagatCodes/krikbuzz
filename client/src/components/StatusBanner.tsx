@@ -9,7 +9,7 @@ export default function StatusBanner({ status, error, onRetry }: Props) {
   if (status === "loading") {
     return (
       <div role="status" className="flex items-center gap-2 rounded-lg bg-panel px-3 py-2 text-sm text-slate-400 ring-1 ring-line">
-        <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden="true" />
+        <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent motion-reduce:animate-none" aria-hidden="true" />
         Loading match…
       </div>
     );

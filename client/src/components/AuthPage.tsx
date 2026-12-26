@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, KeyboardEvent, useState } from "react";
 import { useAuth, ApiError } from "../auth";
 
 export default function AuthPage() {
@@ -9,6 +9,23 @@ export default function AuthPage() {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  /** Roving tabindex: only the selected tab is in the tab order (M7). */
+  const tabIndexFor = (m: "login" | "signup") => (mode === m ? 0 : -1);
+
+  /** Arrow/Home/End move between tabs, matching the ARIA tabs pattern. */
+  function onTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    let next: "login" | "signup" | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = mode === "login" ? "signup" : "login";
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = mode === "login" ? "signup" : "login";
+    else if (e.key === "Home") next = "login";
+    else if (e.key === "End") next = "signup";
+    if (!next) return;
+    e.preventDefault();
+    setMode(next);
+    setError(null);
+    requestAnimationFrame(() => document.getElementById(next === "login" ? "tab-login" : "tab-signup")?.focus());
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -32,28 +49,54 @@ export default function AuthPage() {
       <p className="mt-1 text-center text-sm text-slate-400">Every ball, the moment it happens.</p>
 
       <form onSubmit={onSubmit} className="mt-8 rounded-xl bg-panel p-5 ring-1 ring-line" noValidate>
-        <div className="flex gap-2" role="tablist" aria-label="Sign in or sign up">
+        <div
+          role="tablist"
+          aria-label="Sign in or sign up"
+          onKeyDown={onTabKeyDown}
+          className="flex gap-2"
+        >
           <button
             type="button"
+            id="tab-login"
             role="tab"
             aria-selected={mode === "login"}
-            onClick={() => setMode("login")}
-            className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold ${mode === "login" ? "bg-accent text-pitch" : "bg-pitch text-slate-400 hover:text-slate-200"}`}
+            aria-controls="auth-panel"
+            tabIndex={tabIndexFor("login")}
+            onClick={() => {
+              setMode("login");
+              setError(null);
+            }}
+            className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              mode === "login" ? "bg-accent text-pitch" : "bg-pitch text-slate-400 hover:text-slate-200"
+            }`}
           >
             Log in
           </button>
           <button
             type="button"
+            id="tab-signup"
             role="tab"
             aria-selected={mode === "signup"}
-            onClick={() => setMode("signup")}
-            className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold ${mode === "signup" ? "bg-accent text-pitch" : "bg-pitch text-slate-400 hover:text-slate-200"}`}
+            aria-controls="auth-panel"
+            tabIndex={tabIndexFor("signup")}
+            onClick={() => {
+              setMode("signup");
+              setError(null);
+            }}
+            className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              mode === "signup" ? "bg-accent text-pitch" : "bg-pitch text-slate-400 hover:text-slate-200"
+            }`}
           >
             Sign up
           </button>
         </div>
 
-        <div className="mt-4 space-y-3">
+        <div
+          role="tabpanel"
+          id="auth-panel"
+          aria-labelledby={mode === "login" ? "tab-login" : "tab-signup"}
+          className="mt-4 space-y-3"
+        >
           {mode === "signup" && (
             <div>
               <label htmlFor="name" className="block text-xs font-medium text-slate-400">
@@ -113,7 +156,7 @@ export default function AuthPage() {
         <button
           type="submit"
           disabled={busy}
-          className="mt-4 w-full rounded-md bg-accent px-4 py-2.5 text-sm font-bold text-pitch transition hover:brightness-110 disabled:opacity-50"
+          className="mt-4 w-full rounded-md bg-accent px-4 py-2.5 text-sm font-bold text-pitch transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
         >
           {busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}
         </button>

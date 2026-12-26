@@ -74,7 +74,8 @@ export default function ChatPanel({ chat, status, sendChat }: Props) {
         <ol
           ref={listRef}
           aria-label="Chat messages"
-          className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1"
+          tabIndex={0}
+          className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
           {chat.map((m) => (
             <li key={m.id} className="text-sm">

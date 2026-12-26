@@ -41,7 +41,14 @@ export default function BallFeed({ balls, commentary }: Props) {
           No deliveries yet - the first ball is on its way…
         </p>
       ) : (
-        <ol role="log" aria-live="polite" aria-relevant="additions" className="mt-3 max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
+        <ol
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+          tabIndex={0}
+          aria-label="Ball by ball deliveries"
+          className="mt-3 max-h-[60vh] space-y-1.5 overflow-y-auto pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        >
           {newestFirst.map((b) => (
             <li
               key={b.seq}

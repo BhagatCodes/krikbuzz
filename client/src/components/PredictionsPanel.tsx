@@ -120,7 +120,7 @@ export default function PredictionsPanel({ match, onPredicted }: Props) {
               {BUCKETS.map((b) => (
                 <label
                   key={b.value}
-                  className={`cursor-pointer rounded-lg px-2 py-2 text-center ring-1 transition ${
+                  className={`cursor-pointer rounded-lg px-2 py-2 text-center ring-1 transition peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent ${
                     bucket === b.value
                       ? "bg-accent/15 text-accent ring-accent"
                       : "bg-pitch text-slate-300 ring-line hover:ring-slate-500"
@@ -132,7 +132,7 @@ export default function PredictionsPanel({ match, onPredicted }: Props) {
                     value={b.value}
                     checked={bucket === b.value}
                     onChange={() => setBucket(b.value)}
-                    className="sr-only"
+                    className="peer sr-only"
                   />
                   <span className="block text-sm font-bold tabular-nums">{b.label}</span>
                   <span className="block text-[10px] text-slate-500">{b.hint}</span>

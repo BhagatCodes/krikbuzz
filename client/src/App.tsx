@@ -39,12 +39,12 @@ function MatchCentre() {
 
       {!live.match && live.status === "loading" ? (
         <div className="grid gap-4 md:grid-cols-2" aria-hidden="true">
-          <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
-          <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
-          <div className="h-48 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
-          <div className="h-48 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
-          <div className="h-40 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
-          <div className="h-40 animate-pulse rounded-xl bg-panel ring-1 ring-line" />
+          <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line motion-reduce:animate-none" />
+          <div className="h-64 animate-pulse rounded-xl bg-panel ring-1 ring-line motion-reduce:animate-none" />
+          <div className="h-48 animate-pulse rounded-xl bg-panel ring-1 ring-line motion-reduce:animate-none" />
+          <div className="h-48 animate-pulse rounded-xl bg-panel ring-1 ring-line motion-reduce:animate-none" />
+          <div className="h-40 animate-pulse rounded-xl bg-panel ring-1 ring-line motion-reduce:animate-none" />
+          <div className="h-40 animate-pulse rounded-xl bg-panel ring-1 ring-line motion-reduce:animate-none" />
         </div>
       ) : live.match ? (
         <main className="grid gap-4 md:grid-cols-2">
