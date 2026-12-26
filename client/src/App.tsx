@@ -9,6 +9,7 @@ import LeaderboardPanel from "./components/LeaderboardPanel";
 import ChatPanel from "./components/ChatPanel";
 import AskPanel from "./components/AskPanel";
 import SummaryBar from "./components/SummaryBar";
+import NotificationToggle from "./components/NotificationToggle";
 
 function MatchCentre() {
   const { user, logout } = useAuth();
@@ -21,6 +22,7 @@ function MatchCentre() {
           Krikbuzz <span className="text-accent">Live</span>
         </h1>
         <div className="flex items-center gap-3 text-sm">
+          <NotificationToggle matchId="demo" />
           <span className="hidden text-slate-400 sm:inline">
             {user?.name} <span className="text-slate-600">({user?.role})</span>
           </span>

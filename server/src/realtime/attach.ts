@@ -116,6 +116,8 @@ export function attachRealtime(server: http.Server) {
       registerPredictionScoring();
       const { registerCommentary } = await import("../services/commentary");
       registerCommentary();
+      const { registerPushNotifications } = await import("../services/push");
+      registerPushNotifications(); // no-op unless VAPID keys are configured
       await getPubSub(); // warm up (no-op shim or connect Redis)
     },
     async stop() {

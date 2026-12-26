@@ -10,6 +10,7 @@ import { predictionsRouter } from "./routes/predictions";
 import { chatRouter } from "./routes/chat";
 import { askRouter } from "./routes/ask";
 import { summaryRouter } from "./routes/summary";
+import { pushRouter } from "./routes/push";
 import { notFoundHandler, errorHandler, HttpError } from "./middleware/error";
 
 export function createApp() {
@@ -39,6 +40,7 @@ export function createApp() {
   app.use("/api", chatRouter);
   app.use("/api", askRouter);
   app.use("/api", summaryRouter);
+  app.use("/api", pushRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
