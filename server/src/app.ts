@@ -7,6 +7,7 @@ import { authRouter } from "./routes/auth";
 import { matchesRouter } from "./routes/matches";
 import { ballsRouter } from "./routes/balls";
 import { predictionsRouter } from "./routes/predictions";
+import { chatRouter } from "./routes/chat";
 import { notFoundHandler, errorHandler } from "./middleware/error";
 
 export function createApp() {
@@ -31,6 +32,7 @@ export function createApp() {
   app.use("/api", matchesRouter);
   app.use("/api", ballsRouter);
   app.use("/api", predictionsRouter);
+  app.use("/api", chatRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

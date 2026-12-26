@@ -4,6 +4,7 @@ import { createApp } from "../src/app";
 import { connectDB, disconnectDB } from "../src/db";
 import { seedAdmin } from "../src/seed";
 import { resetAuthRateLimits } from "../src/routes/auth";
+import { resetChatRateLimits } from "../src/routes/chat";
 
 export const app = createApp();
 
@@ -11,6 +12,7 @@ export async function initDb() {
   await connectDB();
   await seedAdmin();
   resetAuthRateLimits();
+  resetChatRateLimits();
 }
 
 export async function closeDb() {
@@ -28,6 +30,7 @@ export async function wipeKeepingAdmin() {
   await Promise.all(collections.map((c) => c.deleteMany({})));
   await seedAdmin();
   resetAuthRateLimits();
+  resetChatRateLimits();
 }
 
 export interface AuthedUser {
