@@ -11,8 +11,17 @@ import {
   MAX_LEGAL_BALLS,
 } from "./scoring";
 import { bus } from "../bus";
+import { getPubSub } from "../redis";
 
 export const DEFAULT_INTERVAL_MS = 2500; // one ball every 2.5 s
+
+/**
+ * G1: leadership lease TTL. Renewed on every tick (<= 500 ms), so a crashed
+ * holder releases within this window and a standby takes over on its next tick.
+ */
+export const SIM_LOCK_TTL_MS = 3000;
+/** Lease key: one bowler per match. */
+export const simLockKey = (matchId: string) => `kb:sim:${matchId}`;
 
 /** Mirror of the MatchState document kept in memory (single writer per match). */
 export interface SimState {
@@ -90,11 +99,26 @@ export class MatchSimulator {
   private state: SimState | null = null;
   private timer: NodeJS.Timeout | null = null;
   private stepping = false;
+  /** True while a full tick (lease + step) is in flight. */
+  private ticking = false;
+  /** The in-flight tick, awaited by stop() so shutdown never cuts a write. */
+  private tickPromise: Promise<void> | null = null;
+  /** Our current lease token, or null when another instance is bowling (G1). */
+  private lockToken: string | null = null;
 
   constructor(opts: SimulatorOptions) {
     this.matchId = opts.matchId;
     this.intervalMs = opts.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.rand = opts.rand ?? Math.random;
+  }
+
+  /**
+   * Tick cadence: fast enough to react promptly, but never tighter than the
+   * lease TTL needs. 2.5 s interval -> 500 ms (unchanged from before); test
+   * intervals get a proportionally faster clock.
+   */
+  private get tickMs(): number {
+    return Math.min(500, Math.max(25, Math.floor(this.intervalMs / 5)));
   }
 
   /* ---------------- lifecycle ---------------- */
@@ -117,28 +141,99 @@ export class MatchSimulator {
 
   start(): void {
     if (this.timer) return;
-    // Checks the clock every 500 ms; bowls when nextBallAt is due.
-    this.timer = setInterval(() => void this.tick(), 500);
+    // Every instance ticks; the lease below decides who actually bowls.
+    this.timer = setInterval(() => {
+      if (this.ticking) return; // a tick is already in flight
+      const p = this.tick();
+      this.tickPromise = p;
+      void p;
+    }, this.tickMs);
     this.timer.unref?.();
   }
 
-  stop(): void {
+  /**
+   * Stop the local timer, drain any in-flight delivery, then hand the G1 lease
+   * over immediately so a standby takes over on its next tick instead of
+   * waiting out the lock TTL.
+   */
+  async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    // Let any in-flight delivery finish before the caller tears down the DB.
+    await this.tickPromise?.catch(() => undefined);
+    const token = this.lockToken;
+    this.lockToken = null;
+    if (!token) return;
+    const key = simLockKey(this.matchId);
+    try {
+      const ps = await getPubSub();
+      await ps.releaseLock(key, token);
+    } catch {
+      /* the TTL will expire it */
+    }
+  }
+
+  /**
+   * G1: acquire or renew the single-bowler lease.
+   *
+   * Returns true only when this instance owns it, so exactly one simulator
+   * bowls per match at a time. A standby never reads or writes match state.
+   * On a genuine acquisition (startup, or taking over from a dead/stepped-down
+   * leader) persisted state is reloaded first, because another instance may
+   * have bowled while we stood by.
+   */
+  private async ensureLeader(): Promise<boolean> {
+    const ps = await getPubSub();
+    const key = simLockKey(this.matchId);
+
+    try {
+      if (this.lockToken) {
+        if (await ps.renewLock(key, this.lockToken, SIM_LOCK_TTL_MS)) return true;
+        this.lockToken = null; // lease lost: expired or taken over
+      }
+      const token = await ps.acquireLock(key, SIM_LOCK_TTL_MS);
+      if (!token) return false; // another instance is bowling
+      this.lockToken = token;
+      await this.takeLeadership();
+      return true;
+    } catch (err) {
+      // Cannot prove we are the leader -> do not bowl this tick. Safe: the
+      // unique {matchId, seq} index would reject a double-bowled ball anyway.
+      console.error(`[sim:${this.matchId}] lease error:`, err);
+      this.lockToken = null;
+      return false;
+    }
+  }
+
+  /** We just won leadership: our in-memory copy may be behind. Reload + rebuild. */
+  private async takeLeadership(): Promise<void> {
+    const doc = await MatchState.findById(this.matchId).lean<SimState>();
+    if (doc) this.state = doc as unknown as SimState;
+    await this.reconcile();
   }
 
   private async tick(): Promise<void> {
-    if (this.stepping) return;
-    const st = this.getState();
-    if (st.paused) return;
-    if (st.nextBallAt && Date.now() < st.nextBallAt.getTime()) return;
-    this.stepping = true;
+    // Guards the WHOLE tick (lease + step), so overlapping interval fires
+    // cannot both acquire-and-bowl while the first is still resolving the lease.
+    if (this.ticking) return;
+    this.ticking = true;
     try {
-      await this.step();
+      if (!(await this.ensureLeader())) return; // standby: someone else bowls
+      const st = this.getState();
+      if (st.paused) return;
+      if (st.nextBallAt && Date.now() < st.nextBallAt.getTime()) return;
+      this.stepping = true;
+      try {
+        await this.step();
+      } catch (err) {
+        console.error(`[sim:${this.matchId}] step failed:`, err);
+      } finally {
+        this.stepping = false;
+      }
     } catch (err) {
-      console.error(`[sim:${this.matchId}] step failed:`, err);
+      console.error(`[sim:${this.matchId}] tick failed:`, err);
     } finally {
-      this.stepping = false;
+      this.ticking = false;
     }
   }
 
@@ -407,6 +502,6 @@ export async function startDemoMatch(): Promise<MatchSimulator> {
 }
 
 export async function stopAllSimulators(): Promise<void> {
-  for (const sim of sims.values()) sim.stop();
+  for (const sim of sims.values()) await sim.stop();
   sims.clear();
 }

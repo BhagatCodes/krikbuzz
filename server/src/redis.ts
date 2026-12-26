@@ -15,6 +15,12 @@ export interface PubSub {
   subscribe(channel: string, handler: (message: string) => void): Promise<void>;
   /** Distributed lock (G1: only one instance runs the simulator). TTL-based. */
   acquireLock(key: string, ttlMs: number): Promise<string | null>;
+  /**
+   * Extend a lease we still own. Returns false when the token no longer
+   * matches (expired, or another instance took over) - the caller must then
+   * stop acting as leader.
+   */
+  renewLock(key: string, token: string, ttlMs: number): Promise<boolean>;
   releaseLock(key: string, token: string): Promise<void>;
   close(): Promise<void>;
   readonly kind: "redis" | "memory";
@@ -56,6 +62,18 @@ class MemoryPubSub implements PubSub {
   async releaseLock(key: string, token: string): Promise<void> {
     const held = this.locks.get(key);
     if (held && held.token === token) this.locks.delete(key);
+  }
+
+  async renewLock(key: string, token: string, ttlMs: number): Promise<boolean> {
+    const now = Date.now();
+    const held = this.locks.get(key);
+    if (!held || held.expiresAt <= now) {
+      if (held) this.locks.delete(key);
+      return false;
+    }
+    if (held.token !== token) return false; // someone else took over
+    held.expiresAt = now + ttlMs;
+    return true;
   }
 
   async close(): Promise<void> {
@@ -107,6 +125,13 @@ class RedisPubSub implements PubSub {
     // Compare-and-delete so we never release someone else's expired lock.
     const script = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`;
     await this.publisher.eval(script, 1, key, token);
+  }
+
+  async renewLock(key: string, token: string, ttlMs: number): Promise<boolean> {
+    // Compare-and-pexpire: only the current owner may extend the lease.
+    const script = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end`;
+    const res = await this.publisher.eval(script, 1, key, token, String(ttlMs));
+    return res === 1;
   }
 
   async close(): Promise<void> {

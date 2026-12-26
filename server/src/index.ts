@@ -28,6 +28,10 @@ async function main() {
     console.log(`[server] ${signal} received, shutting down...`);
     server.close();
     await realtime.stop?.();
+    // Release the G1 bowler lease so a standby takes over immediately
+    // instead of waiting out the lock TTL.
+    const { stopAllSimulators } = await import("./services/simulator");
+    await stopAllSimulators();
     await disconnectDB();
     process.exit(0);
   };
