@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, wsUrl } from "./api";
+import { api, wsUrl, ApiError } from "./api";
 import { Ball, BallMsg, LeaderboardEntry, ChatMsg, MatchState, WsMsg } from "./types";
 
 export type LiveStatus = "loading" | "connecting" | "live" | "reconnecting" | "error";
@@ -44,6 +44,12 @@ export interface LiveMatch {
   error: string | null;
   lastSeq: number;
   refetch(): void;
+  /**
+   * Send a chat message (M5). Resolves with the send result so the panel can
+   * show moderation/rate-limit errors; on success the message is appended
+   * locally (the WS echo is deduped by id).
+   */
+  sendChat(text: string): Promise<{ ok: true } | { ok: false; status: number; message: string }>;
 }
 
 /**
@@ -267,6 +273,16 @@ export function useLiveMatch(matchId: string): LiveMatch {
           /* non-fatal: WS broadcasts will still fill it in */
         }
 
+        // recent chat history (WS pushes new messages from here on)
+        try {
+          const ch = await api<{ messages: ChatMsg[] }>(`/matches/${matchId}/chat`);
+          if (!disposedRef.current) {
+            setChat(ch.messages.map((m) => ({ ...m, type: "chat" as const })));
+          }
+        } catch {
+          /* non-fatal: chat is optional context */
+        }
+
         bootstrappedRef.current = true;
         setStatus("connecting");
         connect();
@@ -303,5 +319,24 @@ export function useLiveMatch(matchId: string): LiveMatch {
     });
   }, [connect, refreshMatch]);
 
-  return { match, balls, commentary, leaderboard, chat, status, error, lastSeq: lastSeqRef.current, refetch };
+  const sendChat = useCallback(
+    async (text: string): Promise<{ ok: true } | { ok: false; status: number; message: string }> => {
+      try {
+        const r = await api<{ message: ChatMsg }>(`/matches/${matchId}/chat`, {
+          method: "POST",
+          body: { text },
+        });
+        const msg: ChatMsg = { ...r.message, type: "chat" };
+        // Append locally; the WS echo arrives with the same id and is deduped.
+        setChat((prev) => (prev.some((c) => c.id === msg.id) ? prev : [...prev, msg]));
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof ApiError) return { ok: false, status: e.status, message: e.message };
+        return { ok: false, status: 0, message: "Could not reach the server - try again." };
+      }
+    },
+    [matchId]
+  );
+
+  return { match, balls, commentary, leaderboard, chat, status, error, lastSeq: lastSeqRef.current, refetch, sendChat };
 }
