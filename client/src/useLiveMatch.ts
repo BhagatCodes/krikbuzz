@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, wsUrl, ApiError } from "./api";
-import { Ball, BallMsg, LeaderboardEntry, ChatMsg, MatchState, WsMsg } from "./types";
+import { Ball, BallMsg, LeaderboardEntry, ChatMsg, MatchState, WsMsg, CommentaryItem } from "./types";
 
 export type LiveStatus = "loading" | "connecting" | "live" | "reconnecting" | "error";
 
@@ -37,7 +37,7 @@ function applyBall(m: MatchState, b: BallMsg): MatchState {
 export interface LiveMatch {
   match: MatchState | null;
   balls: Ball[];
-  commentary: Record<number, string>;
+  commentary: Record<number, CommentaryItem>;
   leaderboard: LeaderboardEntry[];
   chat: ChatMsg[];
   status: LiveStatus;
@@ -50,6 +50,8 @@ export interface LiveMatch {
    * locally (the WS echo is deduped by id).
    */
   sendChat(text: string): Promise<{ ok: true } | { ok: false; status: number; message: string }>;
+  /** Ask the match assistant a question (M6). */
+  ask(question: string): Promise<{ ok: true; answer: string } | { ok: false; status: number; message: string }>;
 }
 
 /**
@@ -60,7 +62,7 @@ export interface LiveMatch {
 export function useLiveMatch(matchId: string): LiveMatch {
   const [match, setMatch] = useState<MatchState | null>(null);
   const [balls, setBalls] = useState<Ball[]>([]);
-  const [commentary, setCommentary] = useState<Record<number, string>>({});
+  const [commentary, setCommentary] = useState<Record<number, CommentaryItem>>({});
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [chat, setChat] = useState<ChatMsg[]>([]);
   const [status, setStatus] = useState<LiveStatus>("loading");
@@ -195,7 +197,7 @@ export function useLiveMatch(matchId: string): LiveMatch {
           handleBall(msg);
           break;
         case "commentary":
-          setCommentary((prev) => ({ ...prev, [msg.seq]: msg.text }));
+          setCommentary((prev) => ({ ...prev, [msg.seq]: { text: msg.text, fallback: msg.fallback } }));
           break;
         case "leaderboard":
           setLeaderboard(msg.entries);
@@ -338,5 +340,33 @@ export function useLiveMatch(matchId: string): LiveMatch {
     [matchId]
   );
 
-  return { match, balls, commentary, leaderboard, chat, status, error, lastSeq: lastSeqRef.current, refetch, sendChat };
+  const ask = useCallback(
+    async (question: string): Promise<{ ok: true; answer: string } | { ok: false; status: number; message: string }> => {
+      try {
+        const r = await api<{ answer: string }>(`/matches/${matchId}/ask`, {
+          method: "POST",
+          body: { question },
+        });
+        return { ok: true, answer: r.answer };
+      } catch (e) {
+        if (e instanceof ApiError) return { ok: false, status: e.status, message: e.message };
+        return { ok: false, status: 0, message: "Could not reach the server - try again." };
+      }
+    },
+    [matchId]
+  );
+
+  return {
+    match,
+    balls,
+    commentary,
+    leaderboard,
+    chat,
+    status,
+    error,
+    lastSeq: lastSeqRef.current,
+    refetch,
+    sendChat,
+    ask,
+  };
 }

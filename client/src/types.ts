@@ -72,6 +72,12 @@ export interface CommentaryMsg {
   fallback?: boolean;
 }
 
+/** Commentary as stored in the live hook (keeps the fallback flag). */
+export interface CommentaryItem {
+  text: string;
+  fallback?: boolean;
+}
+
 export interface ReadyMsg {
   type: "ready";
   matchId: string;
