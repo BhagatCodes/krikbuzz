@@ -8,6 +8,7 @@ import PredictionsPanel from "./components/PredictionsPanel";
 import LeaderboardPanel from "./components/LeaderboardPanel";
 import ChatPanel from "./components/ChatPanel";
 import AskPanel from "./components/AskPanel";
+import SummaryBar from "./components/SummaryBar";
 
 function MatchCentre() {
   const { user, logout } = useAuth();
@@ -47,14 +48,17 @@ function MatchCentre() {
           <div className="h-40 animate-pulse rounded-xl bg-panel ring-1 ring-line motion-reduce:animate-none" />
         </div>
       ) : live.match ? (
-        <main className="grid gap-4 md:grid-cols-2">
-          <Scoreboard match={live.match} balls={live.balls} status={live.status} />
-          <BallFeed balls={live.balls} commentary={live.commentary} />
-          <PredictionsPanel match={live.match} />
-          <LeaderboardPanel entries={live.leaderboard} gameNo={live.match.gameNo} />
-          <ChatPanel chat={live.chat} status={live.status} sendChat={live.sendChat} />
-          <AskPanel ask={live.ask} />
-        </main>
+        <>
+          <SummaryBar matchId="demo" gameNo={live.match.gameNo} />
+          <main className="grid gap-4 md:grid-cols-2">
+            <Scoreboard match={live.match} balls={live.balls} status={live.status} />
+            <BallFeed balls={live.balls} commentary={live.commentary} />
+            <PredictionsPanel match={live.match} />
+            <LeaderboardPanel entries={live.leaderboard} gameNo={live.match.gameNo} />
+            <ChatPanel chat={live.chat} status={live.status} sendChat={live.sendChat} />
+            <AskPanel ask={live.ask} />
+          </main>
+        </>
       ) : (
         <p role="alert" className="rounded-xl bg-wicket/10 p-6 text-center text-wicket ring-1 ring-wicket/40">
           {live.error ?? "Could not load the match."}
