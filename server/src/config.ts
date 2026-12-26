@@ -33,7 +33,8 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "24h",
   adminEmail: process.env.ADMIN_EMAIL ?? "",
   adminPassword: process.env.ADMIN_PASSWORD ?? "",
-  corsOrigins: (process.env.CORS_ORIGIN ?? "http://localhost:5173")
+  // Preview serves the production build on 4173 (see client/vite.config.ts).
+  corsOrigins: (process.env.CORS_ORIGIN ?? "http://localhost:5173,http://localhost:4173")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),

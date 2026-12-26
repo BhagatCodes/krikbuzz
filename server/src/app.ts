@@ -10,7 +10,7 @@ import { predictionsRouter } from "./routes/predictions";
 import { chatRouter } from "./routes/chat";
 import { askRouter } from "./routes/ask";
 import { summaryRouter } from "./routes/summary";
-import { notFoundHandler, errorHandler } from "./middleware/error";
+import { notFoundHandler, errorHandler, HttpError } from "./middleware/error";
 
 export function createApp() {
   const app = express();
@@ -20,9 +20,11 @@ export function createApp() {
   app.use(
     cors({
       origin(origin, cb) {
-        // allowlist: no Origin (curl / server-to-server) and listed origins pass
+        // allowlist: no Origin (curl / server-to-server) and listed origins pass.
+        // A rejection must be a clean 403 in our error envelope - handing a bare
+        // Error to Express would surface as a 500 "internal".
         if (!origin || config.corsOrigins.includes(origin)) cb(null, true);
-        else cb(new Error(`CORS origin not allowed: ${origin}`));
+        else cb(new HttpError(403, "forbidden", `CORS origin not allowed: ${origin}`));
       },
       credentials: false,
     })

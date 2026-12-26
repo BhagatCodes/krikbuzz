@@ -452,6 +452,28 @@ describe("GET /api/matches/:id/summary", () => {
   });
 });
 
+describe("CORS allowlist", () => {
+  it("rejects an unlisted Origin with 403 in the standard error envelope", async () => {
+    const res = await request(app).get("/api/health").set("Origin", "https://evil.example");
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ error: "forbidden" });
+    expect(typeof res.body.message).toBe("string");
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  it("allows a listed Origin", async () => {
+    const res = await request(app).get("/api/health").set("Origin", "http://localhost:5173");
+    expect(res.status).toBe(200);
+    expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+  });
+
+  it("allows requests with no Origin (curl / server-to-server)", async () => {
+    const res = await request(app).get("/api/health");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "ok" });
+  });
+});
+
 describe("WS /ws?matchId&since (contract shape)", () => {
   function connect(query: string): Promise<{ ws: WebSocket; msgs: Record<string, unknown>[] }> {
     const msgs: Record<string, unknown>[] = [];
