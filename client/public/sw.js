@@ -35,6 +35,15 @@ self.addEventListener("install", (event) => {
               .catch(() => undefined)
           )
         );
+        // Drop bundles from a previous deploy so the cache does not grow
+        // forever. (Nothing can be served from them: the HTML now points at
+        // the new hashed names.)
+        const wanted = new Set(assets);
+        const stale = (await cache.keys()).filter((req) => {
+          const path = new URL(req.url).pathname;
+          return path.startsWith("/assets/") && !wanted.has(path);
+        });
+        await Promise.all(stale.map((req) => cache.delete(req)));
       }
       await self.skipWaiting();
     })()
