@@ -39,7 +39,8 @@ export type CommentaryResult = { text: string; fallback: boolean };
 /* ------------------------------------------------------------------ */
 
 const MAX_LEN = 240;
-const NAME_RE = /\b[A-Z][a-z]*\.?\s+[A-Z][a-z]+\b/g; // "R. Iyer", "Steve Smith"
+/** Shared name-shaped phrase matcher ("R. Iyer", "Steve Smith"). */
+export const NAME_RE = /\b[A-Z][a-z]*\.?\s+[A-Z][a-z]+\b/g;
 const NUM_RE = /\b\d+\b/g;
 
 /** Every number in the text must be a real value from the match data. */

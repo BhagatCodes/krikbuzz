@@ -9,6 +9,7 @@ import { ballsRouter } from "./routes/balls";
 import { predictionsRouter } from "./routes/predictions";
 import { chatRouter } from "./routes/chat";
 import { askRouter } from "./routes/ask";
+import { summaryRouter } from "./routes/summary";
 import { notFoundHandler, errorHandler } from "./middleware/error";
 
 export function createApp() {
@@ -35,6 +36,7 @@ export function createApp() {
   app.use("/api", predictionsRouter);
   app.use("/api", chatRouter);
   app.use("/api", askRouter);
+  app.use("/api", summaryRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

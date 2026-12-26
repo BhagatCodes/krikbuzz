@@ -11,6 +11,7 @@ import { Ball } from "../src/models/ball";
 import { resetAuthRateLimits } from "../src/routes/auth";
 import { resetChatRateLimits } from "../src/routes/chat";
 import { resetAskRateLimits } from "../src/routes/ask";
+import { resetSummaryRateLimits } from "../src/routes/summary";
 import { closePubSub } from "../src/redis";
 
 /**
@@ -101,6 +102,7 @@ beforeEach(() => {
   resetAuthRateLimits();
   resetChatRateLimits();
   resetAskRateLimits();
+  resetSummaryRateLimits();
 });
 
 /* ------------------------------------------------------------------ */
@@ -432,6 +434,21 @@ describe("POST /api/matches/:id/simulate (admin only)", () => {
       404,
       "not_found"
     );
+  });
+});
+
+describe("GET /api/matches/:id/summary", () => {
+  it("returns exactly { summary, fallback, cached, generatedAt }", async () => {
+    const res = await request(app).get(`/api/matches/${MATCH_ID}/summary`);
+    expect(res.status).toBe(200);
+    expect(keys(res.body)).toEqual(["cached", "fallback", "generatedAt", "summary"]);
+    expect(typeof res.body.summary).toBe("string");
+    expect(res.body.summary.length).toBeGreaterThan(0);
+    expect(typeof res.body.fallback).toBe("boolean");
+    expect(typeof res.body.cached).toBe("boolean");
+    expect(new Date(res.body.generatedAt).toString()).not.toBe("Invalid Date");
+
+    expectErrorEnvelope(await request(app).get("/api/matches/ghost/summary"), 404, "not_found");
   });
 });
 
