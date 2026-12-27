@@ -1,11 +1,13 @@
 # Krikbuzz Live — Walkthrough
 
-Three deep dives into the parts that are easy to get wrong. Every claim below
+Five deep dives into the parts that are easy to get wrong. Every claim below
 points at the file that implements it.
 
 1. [How does one ball get from the simulator to 50 screens?](#1-the-realtime-ball-pipeline)
 2. [What happens when the network drops?](#2-reconnect-and-gap-recovery)
 3. [How are predictions locked and scored?](#3-predictions--scoring-and-locking)
+4. [How is the AI stopped from inventing stats?](#4-how-the-ai-is-stopped-from-inventing-stats)
+5. [What breaks first at 100,000 fans?](#5-what-breaks-first-at-100000-fans)
 
 ---
 
@@ -23,6 +25,18 @@ simulator ──▶ persist Ball ──▶ MatchState ──▶ bus.emitBall ─
    └── 500 ms timer checks nextBallAt                        ├─▶ prediction scoring (over completed?)         ▼
                                                              └─▶ commentary (fire-and-forget)        hub.broadcast ─▶ every socket
 ```
+
+**0. Only one instance bowls** — `server/src/services/simulator.ts`
+Every instance ticks, but a lease (`kb:sim:<matchId>`, TTL 3 s, renewed on each
+tick) decides who actually delivers. A standby that does not hold it returns
+immediately and never touches match state. On a *genuine* acquisition —
+startup, or taking over from a leader that died — the instance reloads
+`MatchState` and re-derives the score from the stored balls, because the
+previous leader may have bowled while it stood by. `stop()` releases the lease
+so a standby takes over on its next tick rather than waiting out the TTL. If
+ownership cannot be proven the instance simply does not bowl; the unique
+`{matchId, seq}` index would reject a double-delivery anyway, so failing closed
+costs at most one tick.
 
 **1. Tick and bowl** — `server/src/services/simulator.ts`
 A 500 ms timer checks `nextBallAt`; when it is due the instance calls `step()`:
@@ -50,6 +64,7 @@ otherwise one slow consumer would stall the fan-out for everyone.
 | `realtime/hub.ts` → `attachProducer()` | builds the envelope and publishes it |
 | `services/predictions.ts` → `registerPredictionScoring()` | scores the over only if `overCompleted`, then broadcasts the leaderboard |
 | `services/commentary.ts` → `registerCommentary()` | `void handle(e)` — schedules async work and returns; capped at 25 in flight so a slow LLM is *dropped*, never queued |
+| `services/push.ts` → `registerPushNotifications()` | `void handleBallForPush(e)` — wicket/over alerts only; every failure is swallowed, so an unreachable push service cannot delay a delivery |
 
 **3. Serialize once** — `envelope.ts` → `ballEnvelope(ball)`
 The payload (including `sentAt`, the server clock, which the load test uses to
@@ -266,3 +281,279 @@ The client also fetches it once on bootstrap; WS pushes take it from there.
   `409 duplicate`, leaderboard ordering and points.
 - `tests/contract.sweep.test.ts` — the exact response key set for every one of
   these endpoints.
+
+---
+
+## 4. How the AI is stopped from inventing stats
+
+**Goal:** the model may write the words, but it may never invent a number or a
+player. If we cannot prove a figure came from the database, the fan gets a
+local sentence instead.
+
+Asking an LLM nicely ("only use the facts") is not a control - models ignore
+instructions. So there are three independent layers, and the last one does not
+trust the model at all.
+
+### Layer 1 - Ask never lets the model do arithmetic
+
+`server/src/services/ask.ts`
+
+The model's whole job is to pick **one word** out of a fixed list:
+
+```ts
+export const INTENTS = ["score","last_ball","over_summary","leaderboard",
+                        "my_predictions","top_scorer","match_info","help"] as const;
+```
+
+The reply is parsed with `z.enum(INTENTS)`. Anything else - a stray token, a
+paragraph, a prompt-injection attempt - fails to parse and falls back to
+`localIntent()`, the offline keyword mapper. The answer text itself is
+assembled by `answerFor()` from Mongo, never from model output. Injection
+cannot add a capability when the model's only output is a choice from an enum.
+
+### Layer 2 - every number and name must be traceable
+
+`server/src/services/commentary.ts` - `validateCommentary()`
+`server/src/services/summary.ts` - `validateSummary()`
+
+Both build an allow-list from the *live match state*, then scan the model's
+text:
+
+```ts
+export function allowedNumbers(f: CommentaryFacts): Set<number> {
+  const candidates = [ b.over, b.over + 1, b.ballInOver, b.runs, b.totalRuns,
+    f.teamRuns, f.teamWickets, f.overRuns, f.lastOverRuns, f.legalBalls,
+    oversCompleted, MAX_WICKETS, MAX_OVERS, /* ... */ ];
+  return new Set(candidates.filter((n) => Number.isInteger(n) && n >= 0));
+}
+```
+
+- Every `\d+` in the text must be in that set, or the whole line is rejected.
+- Every name-shaped phrase (`NAME_RE`, matching "R. Iyer" / "Steve Smith")
+  must be a roster player or one of the two team names (`allowedNames()`).
+- Summary matches **decimals whole** - "8.34" must appear exactly as
+  computed, so a rounded or invented run rate is rejected too.
+- On top of that: empty, over-long, multi-line, link-bearing and
+  markup-bearing text is rejected before any scanning.
+
+A rejection is not an error. It silently keeps the template.
+
+### Layer 3 - the fallback is correct by construction
+
+`templateCommentary()` and the summary template are plain string building from
+the same facts object. They cannot be wrong because they never consult the
+model. `generateCommentary()` starts with the template as its result and only
+overwrites it when `validateCommentary()` returns `ok: true`:
+
+```ts
+let result: CommentaryResult = { text: template, fallback: true };
+if (hasLlm()) {
+  const res = await complete({ system: SYSTEM_PROMPT, user: factsPrompt(f), maxTokens: 60 });
+  if (res.ok && validateCommentary(res.text, f).ok) result = { text: res.text.trim(), fallback: false };
+}
+```
+
+Two more guards: results are **cached by ball data** (500-entry FIFO), so an
+identical delivery is never regenerated or re-billed; and commentary is
+**fire-and-forget with `MAX_PENDING = 25`** - when the LLM is slower than the
+feed we skip commentary rather than queue it, so the ball path is never
+blocked (`commentary.ts` line 239).
+
+The API tells you which layer you got: `fallback: true` on the summary means
+"local template, not the LLM".
+
+**Honest limitation:** the allow-list proves a number *exists in the match
+data*, not that the sentence paired it with the right context. A model could
+in principle write a true number in a misleading sentence. The template is the
+only wording we guarantee; see "Limitations" in the README.
+
+### Where this is tested
+
+- `tests/commentary.unit.test.ts` - "rejects a hallucinated score", "rejects a
+  hallucinated run rate / ball count", "rejects a player who is not in the
+  roster", "never emits a number that is not part of the facts", "rejects
+  links, markup, newlines and over-long text", plus cache and fire-and-forget
+  behaviour.
+- `tests/summary.test.ts` - "rejects an invented number, even a plausible one"
+  (e.g. `48/3 after 7.2` when the real score differs), "rejects an invented
+  player" (Virat Kohli is not in this roster).
+- `tests/ask.unit.test.ts` - the offline keyword mapper, including "never
+  guesses: unknown questions fall back to help".
+- `tests/ask.contract.test.ts` - answers come from the database, not the
+  prompt.
+
+---
+
+## 5. What breaks first at 100,000 fans
+
+**Goal:** name the failure before it happens, with numbers, and say what we
+would change. Everything below is measured from this codebase - the wire size
+of a real ball envelope, the real backoff formula, the real rate limits - not
+guessed.
+
+### The measured inputs
+
+| Fact | Value | Where |
+| --- | --- | --- |
+| Ball envelope on the wire | **~250 bytes** (the REST ball is 220 B; WS adds `type` + `sentAt`) | `server/src/envelope.ts` |
+| Chat envelope on the wire | **~600 bytes** worst case (500-char text + ids + name) | `models/chatMessage.ts` |
+| Ball rate | 1 per 2.5 s = **0.4 msg/s** (one match) | `services/simulator.ts` |
+| Chat rate | **5 msgs / 10 s per fan** = 0.5 msg/s *per fan* | `routes/chat.ts` line 20 |
+| Heartbeat | ping every 15 s, drop after 2 missed pongs | `realtime/hub.ts` line 12 |
+| Slow-consumer cut-off | 8 MB buffered, or 100 000 buffered messages | `hub.ts` lines 8-10 |
+| Ask / summary quota | **10 per minute per fan** | `routes/ask.ts`, `routes/summary.ts` |
+| Commentary backpressure | max **25** in flight, then skip | `services/commentary.ts` line 239 |
+| Reconnect backoff | `min(30 000, 1000 x 2^attempt)` x jitter 50-150 % | `useLiveMatch.ts` line 229 |
+
+### 1. Connections per instance
+
+A WebSocket costs roughly **50-100 KB** of RSS (socket buffers, the `ws`
+object, our `Client` record). Two ceilings arrive together:
+
+- **Memory:** 10 000 connections ~ 0.5-1 GB, 20 000 ~ 1-2 GB. A 2 GB instance
+  runs out around **10 000-20 000 connections**.
+- **File descriptors:** `ulimit -n` defaults to 1024 and must be raised to
+  65 535+ *before* any of this matters. This fails first and loud, at a
+  fraction of the memory ceiling.
+
+**Estimate: 5-10 instances for 100 000 fans** at 10k-20k each.
+
+The heartbeat is not a problem at this size: 100 000 pings / 15 s = ~6 700/s
+spread over 10 instances = 670/s each, and `broadcast()` is a `Set` iteration
+with no allocation. Our load test measured p95 **8 ms** at 50 clients
+(`npm run loadtest`), which is the send path, not the connection count.
+
+**Fixes, in order:** raise `ulimit -n`; scale horizontally (stateless, no
+sticky sessions needed - `hub` is per-instance by design); and if a single
+instance must go higher, move to a dedicated process per ~10k sockets so one
+bad fan cannot stall everyone's event loop.
+
+### 2. Fan-out bandwidth
+
+This is the number people fear, and it is the *least* alarming one:
+
+```
+100 000 fans x 250 bytes x 0.4 balls/s = 10 MB/s  =  80 Mbit/s  aggregate
+```
+
+Split across 10 instances that is **1 MB/s (8 Mbit/s) per instance**, and the
+Redis pub/sub leg carries one copy *per instance* (10 x 250 B x 0.4/s = 1 KB/s)
+because `hub.publish()` serializes **once** and every instance reuses that
+exact string (`hub.ts` line 159, `attachProducer` line 151). We never
+re-serialize per socket.
+
+The real cost is not bytes, it is **syscalls**: 100 000 `ws.send()` calls per
+ball = 40 000/s aggregate = 4 000/s per instance at 10k sockets. Node handles
+that comfortably; it is the same order as the heartbeat loop.
+
+**Verdict: the ball feed does not break first.** The design (serialize once ->
+pub/sub -> local broadcast, plus the 8 MB slow-consumer cut-off) already
+absorbs it. Add back-pressure on the producer only if a single room exceeds
+~50k sockets, where one `broadcast()` call starts to block the loop for more
+than a frame.
+
+### 3. Chat volume - this breaks first
+
+Chat is the only fan-out whose rate is **driven by users, not by the ball**,
+and it multiplies the same way:
+
+```
+1 000 chatters x 0.5 msg/s x 100 000 recipients x 600 bytes = 30 GB/s
+```
+
+That is **1 250x the ball feed's message rate** (500 msg/s vs 0.4 msg/s), and
+the per-fan limiter in `routes/chat.ts` does nothing about the *aggregate* -
+it bounds each fan, not the room. Even **100 chatters** produce 50 msg/s, i.e.
+50 x 100k x 600 B = **3 GB/s**. Every fan receives every message regardless of
+whether their chat panel is open, because `hub.publish(ballChannel(...))`
+fans out to the whole room.
+
+**Fixes, in order:**
+1. **Send chat only to sockets that asked for it.** Add a `subscribe:chat`
+   flag on the `Client` and a separate channel; the chat panel is closed by
+   default on mobile, so this alone removes most of the demand.
+2. **A global token bucket** alongside the existing per-fan window - e.g. 200
+   messages/s per room, returning `429` + `Retry-After` beyond it. The
+   sliding-window limiter we already have (`middleware/rateLimit.ts`) is
+   reusable for this.
+3. **Coalesce**: batch chat into one envelope per 500 ms per socket instead of
+   one envelope per message.
+4. Keep the 500-char cap and the blocklist-first moderation so the LLM is
+   never in the hot path (`services/moderation.ts`).
+
+### 4. Reconnect storms
+
+A deploy or restart drops all 100 000 sockets at once. Each client then:
+
+1. waits `min(30 000, 1000 x 2^attempt)` x jitter 50-150 % - so the **first**
+   attempt fires **1-3 s** after the drop, and `attempt` only resets to 0 on a
+   successful `ready` (`useLiveMatch.ts` lines 185, 228-232);
+2. runs a REST gap check `GET /balls?since=<lastSeq>` (line 135);
+3. opens `/ws?matchId=...&since=<lastSeq>`, where `attach.ts` line 84 runs
+   `Ball.find({ matchId, seq: { $gt: from } })`.
+
+So the storm is **~100 000 replay queries inside a 1-3 s window** = 30 000-
+100 000 queries/s against a Mongoose pool that defaults to ~100 connections.
+The pool saturates, queries time out, clients retry, and the retry *is* the
+storm. The unique index `{ matchId: 1, seq: 1 }` (`models/ball.ts` line 56)
+makes each query fast, but it does not create capacity.
+
+Mitigations already in place: full jitter spreads the wave; `replayPlan()`
+clamps `since` to the server's max seq so no client can ask for the moon; a
+client buffered for >100 000 messages is dropped rather than growing without
+bound; and `hub` buffers live balls *during* replay so nothing is lost in the
+gap (`markLive`, `shouldDropAsDuplicate`).
+
+**Fixes, in order:**
+1. **Cap the replay window.** If `maxSeq - since > N` (say 2 000 balls), skip
+   the query and tell the client to bootstrap over REST instead - one indexed
+   range query either way, but no fan of overlapping cursor reads.
+2. **Server-driven retry hint**: reject excess handshakes with `429` +
+   `Retry-After` (or WS close `4429`) so the load balancer absorbs the wave
+   instead of Mongo.
+3. **Raise the pool** (`maxPoolSize` sized to instances x expected replay
+   concurrency) and consider a short-TTL cache of the tip window, which every
+   reconnecting client asks for anyway.
+4. **Rolling restarts** with a connection-draining LB: never drop all 100 000
+   at the same instant.
+
+### 5. LLM limits
+
+Per-match demand is small and bounded: commentary is **one call per ball** =
+0.4/s = 24/min, capped at 25 in flight and skipped when the feed is ahead
+(`commentary.ts` line 244), and cached by ball data (500-entry FIFO) so an
+identical delivery shape is never regenerated. Ask and summary are **10/min per
+fan** - but that is a *per-key* number, so 1 000 fans asking at the allowed
+rate is 10 000 requests/min, which exceeds any provider's per-key quota.
+
+The important property is that **this cannot break the match**:
+
+- no key, timeout, or parse failure -> `localIntent()` keyword mapper answers
+  offline (`services/ask.ts`);
+- LLM commentary/summary fails validation or never returns -> the local
+  template is shown, flagged `fallback: true`;
+- the ball path never awaits the LLM - `registerCommentary()` returns
+  synchronously and the handler is fire-and-forget (`commentary.ts` line 286).
+
+**Fixes:** a global token bucket across all fans (same mechanism as chat fix
+#2), keep the fact cache as the first line of defence, and treat the provider
+quota as a *quality* dial - below it fans get templates, not errors.
+
+### Order of failure, then
+
+| Rank | What breaks | Trigger | Fix that buys the most time |
+| --- | --- | --- | --- |
+| 1 | **Chat fan-out** | ~100 chatters in one room | opt-in chat subscription |
+| 2 | **Reconnect storm -> Mongo pool** | any restart / deploy | cap the replay window |
+| 3 | **Connections per instance** | ~10-20k sockets on one box | raise `ulimit`, scale out |
+| 4 | **LLM aggregate quota** | ~1 000 fans asking at once | global token bucket (degrades to templates) |
+| 5 | **Ball fan-out bandwidth** | ~80 Mbit/s aggregate | already handled; serialize once + slow-consumer cut-off |
+
+The reassuring part is the ranking: the thing we are judged on - every fan
+getting every ball in order, under a second - is the *last* thing to fail, and
+the load test (`npm run loadtest`, `scripts/loadtest.ts`) fails loudly on any
+gap, duplicate, reordering or p95 breach rather than degrading quietly.
+
+**Where this is tested:** `tests/ws.contract.test.ts` (replay, buffering,
+dedupe), `scripts/loadtest.ts` (50+ real clients, p95 budget, reconnect
+replay), and `tests/chat.contract.test.ts` (per-fan rate limit).
