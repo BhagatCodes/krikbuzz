@@ -38,6 +38,8 @@ export const config = {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
+  // Serve the built SPA from this process (single-origin deploys, e.g. Render).
+  serveClient: bool(process.env.SERVE_CLIENT),
   groqApiKey: process.env.GROQ_API_KEY ?? "",
   groqModel: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
   llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS ?? 4000),

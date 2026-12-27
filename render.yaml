@@ -1,0 +1,51 @@
+# Render blueprint - the whole site on ONE free web service:
+# API + WebSocket + match simulator + the built SPA (SERVE_CLIENT=1), backed
+# by the embedded demo MongoDB. No external database to set up.
+#
+# Deploy: Render dashboard -> New + -> Blueprint -> connect this repo.
+# The site will be at https://<service-name>.onrender.com (default: krikbuzz-live).
+#
+# Notes:
+#   - Free instances spin down after ~15 min idle: the first request after
+#     idle can take up to a minute (the mongod binary is pre-downloaded at
+#     build time, so the boot itself is fast).
+#   - Demo data (accounts, predictions, chat) lives in the embedded MongoDB
+#     and resets on every restart/redeploy.
+#   - If you rename the service, update CORS_ORIGIN below to the new URL.
+
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: node
+    plan: free
+    # MONGOMS_DOWNLOAD_DIR: build and runtime must agree on one path inside
+    # the project (db.ts pins the same path when RENDER=true). --include=dev
+    # keeps typescript + mongodb-memory-server available even if Render
+    # injects NODE_ENV=production during the build.
+    buildCommand: >-
+      export MONGOMS_DOWNLOAD_DIR="$PWD/node_modules/.cache/mongodb-binaries" &&
+      npm ci --include=dev &&
+      npm run build &&
+      node server/scripts/warm-mongod.cjs
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_CLIENT
+        value: "1"
+      # Required in production - Render generates and stores a random value.
+      - key: JWT_SECRET
+        generateValue: true
+      # Demo admin account - read the generated password in Render -> Environment.
+      - key: ADMIN_EMAIL
+        value: admin@krikbuzz.test
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      # Same-origin POSTs still send an Origin header, so the page's own origin
+      # must be on the allowlist. Update this if you rename the service.
+      - key: CORS_ORIGIN
+        value: https://krikbuzz-live.onrender.com
+      # MONGODB_URI / REDIS_URL intentionally unset: the app falls back to the
+      # embedded MongoDB and the in-process pub/sub shim (single instance).
