@@ -71,6 +71,10 @@ Two properties fall out of this shape and are the reason for it:
   instance (`G1`); persistence and prediction scoring happen where the ball
   was bowled; fan-out crosses instances only through pub/sub.
 
+**Full breakdown:** [ARCHITECTURE.md](ARCHITECTURE.md) — data model, ball
+pipeline, WS protocol, security, deployment topologies and testing strategy.
+(The tricky parts in depth live in [WALKTHROUGH.md](WALKTHROUGH.md).)
+
 ---
 
 ## Quick start
