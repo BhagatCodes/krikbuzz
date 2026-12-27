@@ -1,5 +1,6 @@
 import { AuthProvider, useAuth } from "./auth";
 import { useLiveMatch } from "./useLiveMatch";
+import NotFoundPage, { isKnownPath } from "./components/NotFoundPage";
 import Scoreboard from "./components/Scoreboard";
 import BallFeed from "./components/BallFeed";
 import StatusBanner from "./components/StatusBanner";
@@ -83,6 +84,11 @@ function Gate() {
 }
 
 export default function App() {
+  // No router: the path is read from the URL once per load. A wrong URL shows
+  // the 404 page before AuthProvider mounts (no pointless /auth/me call).
+  const path = typeof window === "undefined" ? "/" : window.location.pathname;
+  if (!isKnownPath(path)) return <NotFoundPage path={path} />;
+
   return (
     <AuthProvider>
       <Gate />

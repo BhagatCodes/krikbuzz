@@ -452,6 +452,36 @@ describe("GET /api/matches/:id/summary", () => {
   });
 });
 
+describe("404 handling", () => {
+  it("unknown API route keeps the JSON error envelope", async () => {
+    const res = await request(app).get("/api/no-such-route");
+    expectErrorEnvelope(res, 404, "not_found");
+  });
+
+  it("a browser asking for a page on a wrong path gets an HTML 404", async () => {
+    const res = await request(app).get("/wrong-page").set("Accept", "text/html,application/xhtml+xml");
+    expect(res.status).toBe(404);
+    expect(res.headers["content-type"]).toMatch(/text\/html/);
+    expect(res.text).toContain("404");
+    expect(res.text).toContain("/wrong-page");
+    expect(res.text).not.toContain("<script");
+  });
+
+  it("API clients still get JSON even with an HTML Accept header", async () => {
+    const res = await request(app).get("/api/no-such-route").set("Accept", "text/html");
+    expectErrorEnvelope(res, 404, "not_found");
+  });
+
+  it("escapes the requested path before putting it in the page", async () => {
+    const res = await request(app)
+      .get("/x/%3Cscript%3Ealert(1)%3C/script%3E")
+      .set("Accept", "text/html");
+    expect(res.status).toBe(404);
+    expect(res.text).not.toContain("<script>alert(1)</script>");
+    expect(res.text).toContain("&lt;script&gt;");
+  });
+});
+
 describe("CORS allowlist", () => {
   it("rejects an unlisted Origin with 403 in the standard error envelope", async () => {
     const res = await request(app).get("/api/health").set("Origin", "https://evil.example");
