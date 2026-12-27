@@ -23,10 +23,10 @@ const userSchema = new Schema<IUser>(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
-userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+// Mongoose 9 passes no `next` to async middleware: returning is enough.
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
   this.password = await bcrypt.hash(this.password, 10);
-  next();
 });
 
 userSchema.methods.comparePassword = async function (candidate: string): Promise<boolean> {

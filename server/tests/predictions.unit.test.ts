@@ -4,6 +4,7 @@ import { Ball } from "../src/models/ball";
 import { Prediction } from "../src/models/prediction";
 import { User } from "../src/models/user";
 import { scoreCompletedOver } from "../src/services/predictions";
+import { Bucket } from "../src/services/scoring";
 
 const MATCH_ID = "pred-unit";
 
@@ -34,7 +35,7 @@ async function seedPrediction(
   gameNo: number,
   over: number,
   userId: string,
-  bucket: string
+  bucket: Bucket
 ): Promise<void> {
   await Prediction.create({ matchId, gameNo, over, innings: 0, userId, bucket });
 }

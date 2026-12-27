@@ -10,9 +10,16 @@ export async function seedAdmin(): Promise<void> {
   const email = config.adminEmail.toLowerCase();
   const existing = await User.findOne({ email }).select("+password");
   if (existing) {
-    if (existing.role !== "admin") {
+    // Env is authoritative for the seeded admin: an account that signed up with
+    // this email first would otherwise keep its own password (and never work
+    // with ADMIN_PASSWORD). Assignment triggers the pre-save bcrypt hook.
+    const needsRole = existing.role !== "admin";
+    const needsPassword = !(await existing.comparePassword(config.adminPassword));
+    if (needsRole || needsPassword) {
       existing.role = "admin";
+      if (needsPassword) existing.password = config.adminPassword;
       await existing.save();
+      console.log(`[seed] admin account updated: ${email}`);
     }
     return;
   }

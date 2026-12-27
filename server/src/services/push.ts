@@ -1,4 +1,5 @@
 import webpush from "web-push";
+import { Types } from "mongoose";
 import { bus, BallEvent } from "../bus";
 import { PushSubscription } from "../models/pushSubscription";
 import { Match } from "../models/match";
@@ -117,7 +118,7 @@ export async function notifyMatch(matchId: string, payload: PushPayload): Promis
         if (r.status === "fulfilled") return Promise.resolve();
         const status = (r.reason as { statusCode?: number } | undefined)?.statusCode;
         if (status === 404 || status === 410) {
-          return PushSubscription.deleteOne({ _id: batch[j]._id }).catch(() => undefined);
+          return PushSubscription.deleteOne({ _id: batch[j]._id as Types.ObjectId }).exec().catch(() => undefined);
         }
         console.error("[push] delivery failed:", r.reason);
         return Promise.resolve();
