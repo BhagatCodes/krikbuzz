@@ -1,0 +1,82 @@
+# Krikbuzz Live - full stack: MongoDB, Redis, API server, static client.
+#
+#   docker compose up --build
+#   open http://localhost:8080
+#
+# Notes:
+#   - Mongo/Redis are real here (unlike dev, where both fall back to embedded
+#     shims when MONGODB_URI / REDIS_URL are blank).
+#   - JWT_SECRET must be set for production; it is read from your shell or an
+#     untracked .env file next to this compose file.
+#   - Push (VAPID) and the LLM are optional: without keys the app degrades to
+#     no-push and template commentary, exactly as it does in dev.
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      MONGODB_URI: mongodb://mongo:27017/krikbuzz
+      REDIS_URL: redis://redis:6379
+      # Defaults below are for local use only - override in production.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (e.g. export JWT_SECRET=$(openssl rand -hex 32))}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.test}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe123!}
+      # The browser talks to the client origin (8080); same-origin through the
+      # nginx proxy means CORS is not involved, but the allowlist must still
+      # cover a direct browser hit on the API port.
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080,http://localhost:4000}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@krikbuzz.local}
+    ports:
+      - "4000:4000"   # API + WS, exposed for direct testing / load test
+
+  client:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "8080:80"
+
+volumes:
+  mongo-data:
+  redis-data:
